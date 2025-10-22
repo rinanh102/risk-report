@@ -1,24 +1,20 @@
 // NOTE: to run the file
 // navigate to riskReportCode folder
-// esr index.ts
+// run: esr index.ts
 
 
 import * as pdfUtil from 'pdf-to-text';
-import * as  PDFParse  from 'pdf-parse';
 import * as fs from 'fs';
 
-// var pdf_path = 'BackhoeLoader.pdf';
-// var pdf_paths = ['Risk Management Reports/batch2/12673C.pdf', 'Risk Management Reports/batch2/14015E.pdf'];
-var folders = ['reportOct21-2025/Backhoe'];
-// var dir_path = 'Risk Management Reports/Trackhaul VIN 001/';  
-// var pdf_paths: string[] = [];
-// var files = fs.readdirSync(dir_path);
+
+var folders = ['Forklift'];
+
 
 
 //Omit option to extract all text from the pdf file
 let riskReportRows : string[][]= [];
 
-  riskReportRows.push(['Filename','Type', 'Make', 'Model', 'Asset Number','Serial Number','Date', 'Owner', 'WULP', 'Hazard Title', 'Prelim Risk Rating', 'Residual Risk Rating', 'Risk Treatments Title', 'Risk Treatments Description', 'References']);
+  riskReportRows.push(['Filename','Type', 'Make', 'Model', 'Asset Number','Serial Number / Chassis / VIN','Date', 'Owner', 'WULP', 'Hazard Title', 'Prelim Risk Rating', 'Residual Risk Rating', 'Risk Treatments Title', 'Risk Treatments Description', 'References']);
 for (const folder of folders) {
   const dir_path = './riskReportPdf/' + folder + '/';  
   var files = fs.readdirSync(dir_path);
@@ -26,7 +22,7 @@ for (const folder of folders) {
     for (const file of files ) {
     console.log('file: ',file);
     // remove extension from filename
-    const filename = file.replace('.pdf','');
+    const filename = folder + ' - ' +file.replace('.pdf','');
     const pdf_path = dir_path + file;
     pdfUtil.pdfToText(pdf_path, async function (err: any, data: string) {
       if (err) throw err;
@@ -35,9 +31,26 @@ for (const folder of folders) {
    // write to text file
     fs.writeFileSync(`output.txt`, data);
 
+    // SERIAL NUMBER
       const equipmentData = data.matchAll(
         /TYPE\s+([^\s].*?)\s+Report Number.*?\nMAKE\s+([^\s].*?)\s+Date\s+([^\s].*?)\nMODEL\s+([^\s].*?)\s+Created By.*?\nASSET NUMBER\s+([^\s].*?)\s+Assessor.*?\nSERIAL NUMBER\s+([^\s].*?)\s+Assist\. Assessor/gm
       )
+
+      // CHASSIS / VIN
+    //    const equipmentData = data.matchAll(
+    //     /TYPE\s+([^\s].*?)\s+Report Number.*?\nMAKE\s+([^\s].*?)\s+Date\s+([^\s].*?)\nMODEL\s+([^\s].*?)\s+Created By.*?\nASSET NUMBER\s+([^\s].*?)\s+Assessor.*?\nCHASSIS \/ VIN\s+([^\s].*?)\s+Assist\. Assessor/gm
+    //   )
+
+    // REGISTRATION
+    // const equipmentData = data.matchAll(
+    //     /TYPE\s+([^\s].*?)\s+Report Number.*?\nMAKE\s+([^\s].*?)\s+Date\s+([^\s].*?)\nMODEL\s+([^\s].*?)\s+Created By.*?\nASSET NUMBER\s+([^\s].*?)\s+Assessor.*?\nREGISTRATION\s+([^\s].*?)\s+Assist\. Assessor/gm
+    //   )
+
+    // Fallback pattern for header format
+const headerEquipmentData = data.matchAll(
+  /Make\s+([^\s].*?)\s+Asset Number\s+([^\s].*?)\s+Page.*?\n.*?Model\s+([^\s].*?)\s+Assessed By.*?\n.*?Type\s+([^\s].*?)\s+Date\s+([^\s].*?)$/gm
+)
+
 
       // Also try to get Owner from the initial section
       const ownerMatch = data.match(/Owner\s+([^\n\r]+)/);
@@ -58,6 +71,8 @@ for (const folder of folders) {
       let chassiss: string = '';
       let registration: string = '';
 
+      // Try primary pattern first
+        let foundMatch = false;
       for (const match of equipmentData) {
         type = match[1].trim();           // "Tamper - Attachment"
         make = match[2].trim();           // "Melrose Mobile Hydraulics"  
@@ -67,8 +82,30 @@ for (const folder of folders) {
         serialNumber = match[6].trim();   // "284"
         
         console.log({ type, make, model, assetNumber, serialNumber, date, owner, wulp });
+        if (type && make && model && date) {
+            foundMatch = true;
+        }
         break;
       }
+
+      // If primary pattern didn't match, try header pattern
+        if (!foundMatch) {
+            for (const match of headerEquipmentData) {
+                make = match[1].trim();         // "Harry Bilt"
+                assetNumber = match[2].trim();  // "RTX105"
+                model = match[3].trim();        // "Rail Threader"
+                type = match[4].trim();         // "Rail Threader - Attachment"
+                date = match[5].trim();         // "17-Jun-2025"
+                serialNumber = '';              // Not available in header format
+                
+                console.log('Header pattern match:', { type, make, model, assetNumber, serialNumber, date, owner, wulp });
+                foundMatch = true;
+                break;
+            }
+        }
+        if (!foundMatch) {
+            console.log('No equipment data found in either format');
+        }
     
       const searchResults = data.matchAll(
         /^\s*([A-Z, ]+(?:, [A-Z]+)*)\s*(\b(?:CRITICAL|HIGH|MEDIUM|LOW)\b[\W\w]+?)\n[\W]+?Risk (?:Treatment in Place|Treatment Required):([\W\w]+?)\n([\W\w]+?)References:([\W\w]+?)\n/gim
@@ -76,16 +113,38 @@ for (const folder of folders) {
     //References:([\W\w]+?)
     
     for (const match of searchResults) {
-      // console.log('match 1: ',match[1].trim());
-      // console.log('match 2: ',match[2].trim());
-      // console.log('match 3: ',match[3].trim());
-      // console.log('match 4: ',match[4]);
-      // console.log('match 5: ',match[5]);
+    //   console.log('match 1: ',match[1].trim());
+    //   console.log('match 2: ',match[2].trim());
+    //   console.log('match 3: ',match[3].trim());
+    //   console.log('match 4: ',match[4]);
+    //   console.log('match 5: ',match[5]);
       let prelim = match[2].trim().split('  ')[0];
       let residual = match[2].trim().replace(prelim,'').trim().split('  ')[0];
-    
+      // Clean up residual - remove newlines and extra spaces
+        residual = residual.replace(/\n/g, '').replace(/\s+/g, ' ').trim();
+     
+
       let hazardTitle = match[1].trim();
-      const riskTreatmentsTitle = match[3].trim();
+
+       // Handle Category Headers
+        const CategoryHeaders = ['DELIVERY', 'OPERATION', 'DESIGN COMPLIANCE', 'MAINTENANCE', 'COMMISSIONING', 'INFORMATION', 'STORAGE']
+        if (CategoryHeaders.includes(hazardTitle) ) { 
+            // Check if match[2] contains a date format (dd-mmm-dd)
+            const datePattern = /\d{2}-[A-Za-z]{3}-\d{2}/;
+            if (datePattern.test(match[2])) {
+               
+                hazardTitle = match[2].trim().replace(prelim,'').replace(residual,'').trim().split('\n')[1]?.trim() || '' ;
+                console.log('Adjusted Hazard Title (with date): ', match[2].trim().replace(prelim,'').replace(residual,'').trim().split('\n'));
+            } else {
+                hazardTitle = match[2].trim().replace(prelim,'').replace(residual,'').trim().split('  ')[0];
+            }
+        }
+      let riskTreatmentsTitle = match[3].trim();
+      if (riskTreatmentsTitle.includes('Plant Modification')) {
+        riskTreatmentsTitle = 'Plant Modification';
+      } else if (riskTreatmentsTitle.includes('SWMS Load Restraint')) {
+        riskTreatmentsTitle = 'SWMS Load Restraint';
+      }
       let description = match[4];
       let references = match[5];
       const innerReferences = match[5]
@@ -115,7 +174,7 @@ for (const folder of folders) {
     
                 )
                 
-                for (const innermatch of subHazards) {
+                for (const innermatch of subHazards) { 
                   // console.log('match 1: ',innermatch[1].trim());
                   // console.log('match 2: ',innermatch[2].trim());
                   // console.log('match 3: ',innermatch[3].trim());
@@ -472,6 +531,8 @@ for (const folder of folders) {
         //       console.log('plantID: ',plantID);
         //     }
         //   }
+
+       
       const row = [filename, type, make, model, assetNumber, serialNumber, date, owner, wulp, hazardTitle, prelim, residual, riskTreatmentsTitle,`"${description.replace(/"/g,'""')}"`, references];
       //  console.log('row: ',row); 
       riskReportRows.push(row);
@@ -483,7 +544,7 @@ for (const folder of folders) {
       }
    
       const csv = riskReportRows.map(row => row.join(';')).join('\r\n') + '\r\n';
-      fs.appendFileSync('output-Oct21.csv', csv);
+      fs.appendFileSync('output-Forklift.csv', csv);
       riskReportRows = [];
       
     });
